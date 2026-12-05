@@ -85,7 +85,7 @@ export function LoginForm({
     setError(null);
     setLoading(true);
     try {
-      if (localDevActive && !clientReady) {
+      if (localDevActive) {
         const res = await fetch("/api/auth/session", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
