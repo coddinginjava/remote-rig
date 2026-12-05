@@ -29,6 +29,19 @@ interface LoginFormProps {
   localDevActive: boolean;
   devAccounts: DevAccountOption[];
   missingEnvKeys: string[];
+  seedError?: string | null;
+  firebaseProjectId?: string | null;
+}
+
+function formatAuthError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : "Sign-in failed.";
+  if (
+    raw.includes("auth/operation-not-allowed") ||
+    raw.includes("auth/configuration-not-found")
+  ) {
+    return "Email/Password sign-in is not enabled in Firebase Authentication. Enable Authentication -> Sign-in method -> Email/Password in Firebase Console and retry.";
+  }
+  return raw;
 }
 
 export function LoginForm({
@@ -37,6 +50,8 @@ export function LoginForm({
   localDevActive,
   devAccounts,
   missingEnvKeys,
+  seedError = null,
+  firebaseProjectId = null,
 }: LoginFormProps) {
   const router = useRouter();
   const [mode, setMode] = useState<"signin" | "register" | "complete-profile">(
@@ -96,7 +111,7 @@ export function LoginForm({
       router.push("/dashboard");
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Sign-in failed.");
+      setError(formatAuthError(err));
     } finally {
       setLoading(false);
     }
@@ -228,7 +243,7 @@ export function LoginForm({
       router.push("/dashboard");
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Authentication failed.");
+      setError(formatAuthError(err));
     } finally {
       setLoading(false);
     }
@@ -527,6 +542,62 @@ export function LoginForm({
                     </button>
                   ))}
                 </div>
+              </div>
+            ) : seedError ? (
+              <div className="space-y-3">
+                <div className="p-3 rounded-[3px] border border-[var(--accent-red)] bg-[var(--bg-surface-alt)] space-y-2">
+                  <div className="flex items-center gap-2 text-xs font-mono-tech text-[var(--accent-red)] uppercase">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    <span>Firebase Setup Required</span>
+                  </div>
+                  <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">
+                    {seedError}
+                  </p>
+                </div>
+                {firebaseProjectId && (
+                  <div className="space-y-1.5 text-[11px] font-mono-tech text-[var(--ink-secondary)]">
+                    <div>
+                      1.{" "}
+                      <a
+                        href={`https://console.developers.google.com/apis/api/firestore.googleapis.com/overview?project=${encodeURIComponent(firebaseProjectId)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline text-[var(--ink-primary)]"
+                      >
+                        Enable Cloud Firestore API
+                      </a>
+                    </div>
+                    <div>
+                      2.{" "}
+                      <a
+                        href={`https://console.firebase.google.com/project/${encodeURIComponent(firebaseProjectId)}/firestore`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline text-[var(--ink-primary)]"
+                      >
+                        Create (default) Firestore Database
+                      </a>
+                    </div>
+                    <div>
+                      3.{" "}
+                      <a
+                        href={`https://console.firebase.google.com/project/${encodeURIComponent(firebaseProjectId)}/authentication/providers`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline text-[var(--ink-primary)]"
+                      >
+                        Enable Email/Password Auth Provider
+                      </a>
+                    </div>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="w-full h-9 rounded-full border border-[var(--border-strong)] font-mono-tech text-[11px] uppercase tracking-wider hover:bg-[var(--bg-surface-alt)] transition-colors cursor-pointer"
+                >
+                  Retry Demo Seeding
+                </button>
               </div>
             ) : (
               <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">
