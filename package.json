@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@livekit/components-react": "^2.9.26",
+    "@vercel/blob": "^2.9.0",
     "firebase": "^11.4.0",
     "firebase-admin": "^13.1.0",
     "jsqr": "^1.4.0",

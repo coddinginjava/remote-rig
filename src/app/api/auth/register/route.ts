@@ -10,6 +10,7 @@ import {
   DEV_SESSION_COOKIE_NAME,
   devRegisterCustomerAndAdmin,
   isLocalDevAdapterActive,
+  withDevWrite,
 } from "@/lib/dev/local-store";
 import { RegisterAccountInputSchema } from "@/lib/domain/contracts";
 import { getAdminAuth, isFirebaseAdminReady } from "@/lib/firebase/admin";
@@ -40,7 +41,9 @@ export async function POST(req: Request) {
     }
 
     try {
-      const result = devRegisterCustomerAndAdmin(parsed.data);
+      const result = await withDevWrite(() =>
+        devRegisterCustomerAndAdmin(parsed.data)
+      );
       const devToken = createDevSessionToken(result.user.userId);
       const cookieStore = await cookies();
       cookieStore.set(DEV_SESSION_COOKIE_NAME, devToken, {

@@ -16,6 +16,8 @@ import {
   devRevokeDevice,
   devUpdateRig,
   isLocalDevAdapterActive,
+  withDevRead,
+  withDevWrite,
 } from "@/lib/dev/local-store";
 import { getAdminFirestore } from "@/lib/firebase/admin";
 
@@ -85,7 +87,7 @@ export async function listRigsForCustomer(
   customerId: string
 ): Promise<RigWithDevices[]> {
   if (isLocalDevAdapterActive()) {
-    return devListRigsForCustomer(customerId);
+    return withDevRead(() => devListRigsForCustomer(customerId));
   }
 
   const db = getAdminFirestore();
@@ -138,7 +140,7 @@ export async function getRigDetailForCustomer(
   rigId: string
 ): Promise<RigWithDevices | null> {
   if (isLocalDevAdapterActive()) {
-    return devGetRigDetailForCustomer(customerId, rigId);
+    return withDevRead(() => devGetRigDetailForCustomer(customerId, rigId));
   }
 
   const db = getAdminFirestore();
@@ -186,7 +188,7 @@ export async function createRig(params: {
   location: string;
 }): Promise<Rig> {
   if (isLocalDevAdapterActive()) {
-    return devCreateRig(params);
+    return withDevWrite(() => devCreateRig(params));
   }
 
   const db = getAdminFirestore();
@@ -213,7 +215,7 @@ export async function updateRig(params: {
   status?: "unpaired" | "inactive";
 }): Promise<Rig | null> {
   if (isLocalDevAdapterActive()) {
-    return devUpdateRig(params);
+    return withDevWrite(() => devUpdateRig(params));
   }
 
   const db = getAdminFirestore();
@@ -260,7 +262,7 @@ export async function createPairingToken(params: {
 }): Promise<{ rawToken: string; expiresAt: string }> {
   try {
     if (isLocalDevAdapterActive()) {
-      return devCreatePairingToken(params);
+      return await withDevWrite(() => devCreatePairingToken(params));
     }
 
     const db = getAdminFirestore();
@@ -312,7 +314,7 @@ export async function pairDeviceWithToken(params: {
 }): Promise<{ device: Device; rig: Rig; siblingDevices: Device[] }> {
   try {
     if (isLocalDevAdapterActive()) {
-      return devPairDeviceWithToken(params);
+      return await withDevWrite(() => devPairDeviceWithToken(params));
     }
 
     const db = getAdminFirestore();
@@ -408,7 +410,7 @@ export async function revokeDeviceFromRig(params: {
   deviceId: string;
 }): Promise<{ device: Device; rig: Rig } | null> {
   if (isLocalDevAdapterActive()) {
-    return devRevokeDevice(params);
+    return withDevWrite(() => devRevokeDevice(params));
   }
 
   const db = getAdminFirestore();
@@ -473,7 +475,7 @@ export async function getDeviceWithRigForCustomer(
   deviceId: string
 ): Promise<{ device: Device; rig: Rig; siblingDevices: Device[] } | null> {
   if (isLocalDevAdapterActive()) {
-    return devGetDeviceWithRig(customerId, deviceId);
+    return withDevRead(() => devGetDeviceWithRig(customerId, deviceId));
   }
 
   const db = getAdminFirestore();

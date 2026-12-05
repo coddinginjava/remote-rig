@@ -3,6 +3,7 @@ import { getAuthContext } from "@/lib/auth/server";
 import {
   isLocalDevAdapterActive,
   listDevQuickAccounts,
+  withDevRead,
 } from "@/lib/dev/local-store";
 import { getIntegrationReadiness } from "@/lib/env";
 import { ensureFirebaseDemoSeeded } from "@/lib/firebase/seed-demo";
@@ -49,7 +50,7 @@ export default async function LoginPage({
   let devAccounts: Awaited<ReturnType<typeof ensureFirebaseDemoSeeded>> = [];
 
   if (localDevActive) {
-    devAccounts = listDevQuickAccounts();
+    devAccounts = await withDevRead(() => listDevQuickAccounts());
   } else if (firebaseReady) {
     try {
       devAccounts = await ensureFirebaseDemoSeeded();

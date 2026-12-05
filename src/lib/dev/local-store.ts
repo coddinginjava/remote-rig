@@ -2,6 +2,7 @@ import crypto from "crypto";
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { get as blobGet, put as blobPut } from "@vercel/blob";
 import {
   type BillingSegment,
   type CreditBucket,
@@ -55,11 +56,19 @@ const DEV_DATA_DIR =
     ? path.join(os.tmpdir(), "remoterig-dev-data")
     : path.join(process.cwd(), ".dev-data");
 const DEV_STORE_PATH = path.join(DEV_DATA_DIR, "store.json");
+const BLOB_STORE_PATH = "remoterig/demo-store-v1.json";
 const DEV_TOKEN_SECRET = "remoterig-local-dev-adapter-secret-only";
 export const DEV_SESSION_COOKIE_NAME = "__dev_session";
 
 declare global {
   var __remoterigLocalDevStore: LocalDevStoreData | undefined;
+  var __remoterigHydratePromise: Promise<void> | undefined;
+  var __remoterigLastHydratedAt: number | undefined;
+  var __remoterigWriteQueue: Promise<unknown> | undefined;
+}
+
+function isRemoteBlobStoreEnabled(): boolean {
+  return Boolean(process.env.BLOB_READ_WRITE_TOKEN);
 }
 
 export function isLocalDevAdapterActive(): boolean {
@@ -298,17 +307,9 @@ function buildSeedStore(): LocalDevStoreData {
   };
 }
 
-function readStore(): LocalDevStoreData {
-  if (!fs.existsSync(DEV_STORE_PATH)) {
-    if (process.env.VERCEL === "1" && globalThis.__remoterigLocalDevStore) {
-      return globalThis.__remoterigLocalDevStore;
-    }
-    const seed = buildSeedStore();
-    writeStore(seed);
-    return seed;
-  }
-  const raw = fs.readFileSync(DEV_STORE_PATH, "utf-8");
-  const parsed = JSON.parse(raw) as Partial<LocalDevStoreData>;
+function normalizeStoreData(
+  parsed: Partial<LocalDevStoreData>
+): { data: LocalDevStoreData; mutated: boolean } {
   let mutated = false;
 
   // Upgrade legacy seeds or missing RemoteRig HQ provider org
@@ -319,9 +320,7 @@ function readStore(): LocalDevStoreData {
     (parsed.rigs?.rig_shell_001 &&
       !Array.isArray(parsed.rigs.rig_shell_001.deviceIds))
   ) {
-    const seed = buildSeedStore();
-    writeStore(seed);
-    return seed;
+    return { data: buildSeedStore(), mutated: true };
   }
 
   if (!parsed.rigs || Object.keys(parsed.rigs).length === 0) {
@@ -459,6 +458,24 @@ function readStore(): LocalDevStoreData {
   }
 
   const normalized = parsed as LocalDevStoreData;
+  return { data: normalized, mutated };
+}
+
+function readStore(): LocalDevStoreData {
+  if (isRemoteBlobStoreEnabled() && globalThis.__remoterigLocalDevStore) {
+    return globalThis.__remoterigLocalDevStore;
+  }
+  if (!fs.existsSync(DEV_STORE_PATH)) {
+    if (process.env.VERCEL === "1" && globalThis.__remoterigLocalDevStore) {
+      return globalThis.__remoterigLocalDevStore;
+    }
+    const seed = buildSeedStore();
+    writeStore(seed);
+    return seed;
+  }
+  const raw = fs.readFileSync(DEV_STORE_PATH, "utf-8");
+  const parsed = JSON.parse(raw) as Partial<LocalDevStoreData>;
+  const { data: normalized, mutated } = normalizeStoreData(parsed);
   if (mutated) {
     writeStore(normalized);
   }
@@ -466,8 +483,9 @@ function readStore(): LocalDevStoreData {
 }
 
 function writeStore(data: LocalDevStoreData): void {
-  if (process.env.VERCEL === "1") {
+  if (process.env.VERCEL === "1" || isRemoteBlobStoreEnabled()) {
     globalThis.__remoterigLocalDevStore = data;
+    globalThis.__remoterigLastHydratedAt = Date.now();
   }
   try {
     fs.mkdirSync(DEV_DATA_DIR, { recursive: true });
@@ -477,6 +495,89 @@ function writeStore(data: LocalDevStoreData): void {
       throw err;
     }
   }
+}
+
+async function flushStoreToBlob(data: LocalDevStoreData): Promise<void> {
+  if (!isRemoteBlobStoreEnabled()) return;
+  try {
+    await blobPut(BLOB_STORE_PATH, JSON.stringify(data), {
+      access: "private",
+      allowOverwrite: true,
+      addRandomSuffix: false,
+      contentType: "application/json",
+    });
+    globalThis.__remoterigLastHydratedAt = Date.now();
+  } catch (err) {
+    console.error("Failed to write demo store to Vercel Blob:", err);
+  }
+}
+
+export async function ensureDevStoreHydrated(
+  forceFresh = false
+): Promise<void> {
+  if (!isRemoteBlobStoreEnabled()) return;
+  const lastAt = globalThis.__remoterigLastHydratedAt ?? 0;
+  if (
+    !forceFresh &&
+    globalThis.__remoterigLocalDevStore &&
+    Date.now() - lastAt < 250
+  ) {
+    return;
+  }
+  if (globalThis.__remoterigHydratePromise) {
+    return globalThis.__remoterigHydratePromise;
+  }
+
+  const promise = (async () => {
+    try {
+      const res = await blobGet(BLOB_STORE_PATH, {
+        access: "private",
+        useCache: false,
+      });
+      if (!res || res.statusCode !== 200 || !res.stream) {
+        const seed = buildSeedStore();
+        writeStore(seed);
+        await flushStoreToBlob(seed);
+        return;
+      }
+      const text = await new Response(res.stream).text();
+      const parsed = JSON.parse(text) as Partial<LocalDevStoreData>;
+      const { data: normalized, mutated } = normalizeStoreData(parsed);
+      writeStore(normalized);
+      if (mutated) {
+        await flushStoreToBlob(normalized);
+      }
+    } catch (err) {
+      console.error("Failed to hydrate demo store from Vercel Blob:", err);
+      if (!globalThis.__remoterigLocalDevStore) {
+        writeStore(buildSeedStore());
+      }
+    } finally {
+      globalThis.__remoterigHydratePromise = undefined;
+    }
+  })();
+
+  globalThis.__remoterigHydratePromise = promise;
+  return promise;
+}
+
+export async function withDevRead<T>(fn: () => T): Promise<T> {
+  await ensureDevStoreHydrated(false);
+  return fn();
+}
+
+export async function withDevWrite<T>(fn: () => T): Promise<T> {
+  const prev = globalThis.__remoterigWriteQueue ?? Promise.resolve();
+  const next = prev.then(async () => {
+    await ensureDevStoreHydrated(true);
+    const result = fn();
+    if (isRemoteBlobStoreEnabled() && globalThis.__remoterigLocalDevStore) {
+      await flushStoreToBlob(globalThis.__remoterigLocalDevStore);
+    }
+    return result;
+  });
+  globalThis.__remoterigWriteQueue = next.catch(() => undefined);
+  return next;
 }
 
 function stripPassword(record: LocalDevUserRecord): UserProfile {

@@ -32,6 +32,8 @@ import {
   devUpdateDeviceSubscriptionState,
   devUpsertSyncedInvoice,
   isLocalDevAdapterActive,
+  withDevRead,
+  withDevWrite,
 } from "@/lib/dev/local-store";
 import { getAdminFirestore } from "@/lib/firebase/admin";
 
@@ -61,7 +63,7 @@ export async function getDeviceHoursSummary(
   deviceId: string
 ): Promise<DeviceHoursSummary> {
   if (isLocalDevAdapterActive()) {
-    return devGetDeviceHoursSummary(customerId, deviceId);
+    return withDevRead(() => devGetDeviceHoursSummary(customerId, deviceId));
   }
 
   const db = getAdminFirestore();
@@ -121,7 +123,7 @@ export async function listCustomerDeviceSummaries(customerId: string): Promise<
   }>
 > {
   if (isLocalDevAdapterActive()) {
-    return devListCustomerDeviceSummaries(customerId);
+    return withDevRead(() => devListCustomerDeviceSummaries(customerId));
   }
 
   const db = getAdminFirestore();
@@ -158,7 +160,7 @@ export async function listCreditLedgerForCustomer(
   deviceId?: string
 ): Promise<CreditLedgerEntry[]> {
   if (isLocalDevAdapterActive()) {
-    return devListCreditLedger(customerId, deviceId);
+    return withDevRead(() => devListCreditLedger(customerId, deviceId));
   }
 
   const db = getAdminFirestore();
@@ -188,7 +190,7 @@ export async function grantDeviceHoursBucket(params: {
   stripeSubscriptionId?: string;
 }): Promise<{ bucket: CreditBucket; summary: DeviceHoursSummary }> {
   if (isLocalDevAdapterActive()) {
-    return devGrantDeviceHoursBucket(params);
+    return withDevWrite(() => devGrantDeviceHoursBucket(params));
   }
 
   const db = getAdminFirestore();
@@ -279,15 +281,17 @@ export async function createHourTopupRequest(
   }
   if (isLocalDevAdapterActive()) {
     try {
-      return devCreateHourTopupRequest({
-        customerId: ctx.customerId,
-        rigId: input.rigId,
-        deviceId: input.deviceId,
-        requestedHours: input.requestedHours,
-        note: input.note,
-        requestedByUserId: ctx.uid,
-        requestedByName: ctx.user.name,
-      });
+      return await withDevWrite(() =>
+        devCreateHourTopupRequest({
+          customerId: ctx.customerId,
+          rigId: input.rigId,
+          deviceId: input.deviceId,
+          requestedHours: input.requestedHours,
+          note: input.note,
+          requestedByUserId: ctx.uid,
+          requestedByName: ctx.user.name,
+        })
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
       if (msg === "RIG_NOT_FOUND") {
@@ -343,7 +347,7 @@ export async function listHourTopupRequests(
   customerId: string
 ): Promise<HourTopupRequest[]> {
   if (isLocalDevAdapterActive()) {
-    return devListHourTopupRequests(customerId);
+    return withDevRead(() => devListHourTopupRequests(customerId));
   }
 
   const db = getAdminFirestore();
@@ -364,13 +368,15 @@ export async function reviewHourTopupRequest(
 ): Promise<HourTopupRequest> {
   if (isLocalDevAdapterActive()) {
     try {
-      return devReviewHourTopupRequest({
-        customerId: ctx.customerId,
-        requestId,
-        action,
-        reviewedByUserId: ctx.uid,
-        reviewedByName: ctx.user.name,
-      });
+      return await withDevWrite(() =>
+        devReviewHourTopupRequest({
+          customerId: ctx.customerId,
+          requestId,
+          action,
+          reviewedByUserId: ctx.uid,
+          reviewedByName: ctx.user.name,
+        })
+      );
     } catch (err) {
       if (err instanceof Error && err.message === "TOPUP_REQUEST_NOT_FOUND") {
         throw new BillingLedgerError(
@@ -417,7 +423,9 @@ export async function markTopupRequestFulfilled(
   requestId: string
 ): Promise<HourTopupRequest | null> {
   if (isLocalDevAdapterActive()) {
-    return devFulfillHourTopupRequest({ customerId, requestId });
+    return withDevWrite(() =>
+      devFulfillHourTopupRequest({ customerId, requestId })
+    );
   }
   const db = getAdminFirestore();
   const ref = db.collection(TOPUP_COL).doc(requestId);
@@ -444,7 +452,9 @@ export async function updateDeviceSubscriptionState(
   }
 ): Promise<void> {
   if (isLocalDevAdapterActive()) {
-    devUpdateDeviceSubscriptionState(customerId, deviceId, patch);
+    await withDevWrite(() =>
+      devUpdateDeviceSubscriptionState(customerId, deviceId, patch)
+    );
     return;
   }
   const db = getAdminFirestore();
@@ -473,7 +483,7 @@ export async function rolloverAndRenewDeviceMonthlyPlan(params: {
   rolloverExpiryDays: number;
 }): Promise<DeviceHoursSummary> {
   if (isLocalDevAdapterActive()) {
-    return devRolloverAndRenewDeviceMonthlyPlan(params);
+    return withDevWrite(() => devRolloverAndRenewDeviceMonthlyPlan(params));
   }
   const db = getAdminFirestore();
   const existing = await db
@@ -575,7 +585,7 @@ const SYNCED_INVOICES_COL = "invoices";
 
 export async function hasProcessedStripeEvent(eventId: string): Promise<boolean> {
   if (isLocalDevAdapterActive()) {
-    return devHasProcessedStripeEvent(eventId);
+    return withDevRead(() => devHasProcessedStripeEvent(eventId));
   }
   const snap = await getAdminFirestore()
     .collection(STRIPE_EVENTS_COL)
@@ -590,7 +600,7 @@ export async function markStripeEventProcessed(params: {
   customerId?: string | null;
 }): Promise<void> {
   if (isLocalDevAdapterActive()) {
-    devMarkStripeEventProcessed(params);
+    await withDevWrite(() => devMarkStripeEventProcessed(params));
     return;
   }
   await getAdminFirestore().collection(STRIPE_EVENTS_COL).doc(params.eventId).set({
@@ -605,7 +615,7 @@ export async function upsertSyncedInvoice(
   record: SyncedInvoiceRecord
 ): Promise<void> {
   if (isLocalDevAdapterActive()) {
-    devUpsertSyncedInvoice(record);
+    await withDevWrite(() => devUpsertSyncedInvoice(record));
     return;
   }
   await getAdminFirestore()
@@ -618,7 +628,7 @@ export async function listSyncedInvoices(
   customerId: string
 ): Promise<SyncedInvoiceRecord[]> {
   if (isLocalDevAdapterActive()) {
-    return devListSyncedInvoices(customerId);
+    return withDevRead(() => devListSyncedInvoices(customerId));
   }
   const snap = await getAdminFirestore()
     .collection(SYNCED_INVOICES_COL)
@@ -634,7 +644,7 @@ export async function getSyncedInvoiceById(
   invoiceId: string
 ): Promise<SyncedInvoiceRecord | null> {
   if (isLocalDevAdapterActive()) {
-    return devGetSyncedInvoiceById(customerId, invoiceId);
+    return withDevRead(() => devGetSyncedInvoiceById(customerId, invoiceId));
   }
   const snap = await getAdminFirestore()
     .collection(SYNCED_INVOICES_COL)
@@ -649,7 +659,9 @@ export async function listCustomerSessionsAndSegments(
   customerId: string
 ): Promise<{ sessions: SessionRecord[]; segments: BillingSegment[] }> {
   if (isLocalDevAdapterActive()) {
-    return devListSessionsAndSegmentsForCustomer(customerId);
+    return withDevRead(() =>
+      devListSessionsAndSegmentsForCustomer(customerId)
+    );
   }
   const db = getAdminFirestore();
   const [sessSnap, segSnap] = await Promise.all([

@@ -3,6 +3,8 @@ import {
   devGetCustomerById,
   devUpdateCustomerStripeState,
   isLocalDevAdapterActive,
+  withDevRead,
+  withDevWrite,
 } from "@/lib/dev/local-store";
 import { getAdminFirestore } from "@/lib/firebase/admin";
 
@@ -29,7 +31,7 @@ export async function getCustomerById(
   customerId: string
 ): Promise<Customer | null> {
   if (isLocalDevAdapterActive()) {
-    return devGetCustomerById(customerId);
+    return withDevRead(() => devGetCustomerById(customerId));
   }
   const db = getAdminFirestore();
   const snap = await db.collection(COLLECTION).doc(customerId).get();
@@ -82,7 +84,7 @@ export async function updateCustomerStripeState(
   }
 ): Promise<Customer | null> {
   if (isLocalDevAdapterActive()) {
-    return devUpdateCustomerStripeState(customerId, patch);
+    return withDevWrite(() => devUpdateCustomerStripeState(customerId, patch));
   }
   const db = getAdminFirestore();
   const ref = db.collection(COLLECTION).doc(customerId);

@@ -31,6 +31,8 @@ import {
   devRecordSessionHeartbeat,
   devResumePausedSession,
   isLocalDevAdapterActive,
+  withDevRead,
+  withDevWrite,
 } from "@/lib/dev/local-store";
 import { getServerEnv } from "@/lib/env";
 import { getAdminFirestore } from "@/lib/firebase/admin";
@@ -156,16 +158,18 @@ export async function createSessionRequest(
     }
     const currency = getServerEnv().BILLING_CURRENCY;
     if (isLocalDevAdapterActive()) {
-      return devCreateSessionRequest({
-        customerId: ctx.customerId,
-        rigId: input.rigId,
-        deviceId: input.deviceId,
-        technicianId: ctx.uid,
-        technicianName: ctx.user.name,
-        requirePairedByUser: ctx.role === "technician",
-        issueSummary: input.issueSummary,
-        currency,
-      });
+      return await withDevWrite(() =>
+        devCreateSessionRequest({
+          customerId: ctx.customerId,
+          rigId: input.rigId,
+          deviceId: input.deviceId,
+          technicianId: ctx.uid,
+          technicianName: ctx.user.name,
+          requirePairedByUser: ctx.role === "technician",
+          issueSummary: input.issueSummary,
+          currency,
+        })
+      );
     }
 
     const db = getAdminFirestore();
@@ -257,11 +261,13 @@ export async function listSessionsForActor(
   ctx: AuthContext
 ): Promise<SessionRecord[]> {
   if (isLocalDevAdapterActive()) {
-    return devListSessionsForActor({
-      customerId: ctx.customerId,
-      role: ctx.role,
-      assignedRigId: ctx.user.assignedRigId ?? null,
-    });
+    return withDevRead(() =>
+      devListSessionsForActor({
+        customerId: ctx.customerId,
+        role: ctx.role,
+        assignedRigId: ctx.user.assignedRigId ?? null,
+      })
+    );
   }
 
   const db = getAdminFirestore();
@@ -284,7 +290,7 @@ export async function getSessionForActor(
   sessionId: string
 ): Promise<SessionRecord | null> {
   const session = isLocalDevAdapterActive()
-    ? devGetSessionById(sessionId)
+    ? await withDevRead(() => devGetSessionById(sessionId))
     : ((await getAdminFirestore().collection(SESSIONS_COL).doc(sessionId).get()).data() as
         | SessionRecord
         | undefined) ?? null;
@@ -306,11 +312,13 @@ export async function acceptSessionAtomically(
 ): Promise<SessionRecord> {
   try {
     if (isLocalDevAdapterActive()) {
-      return devAcceptSession({
-        sessionId,
-        expertId: ctx.uid,
-        expertName: ctx.user.name,
-      });
+      return await withDevWrite(() =>
+        devAcceptSession({
+          sessionId,
+          expertId: ctx.uid,
+          expertName: ctx.user.name,
+        })
+      );
     }
 
     const db = getAdminFirestore();
@@ -356,7 +364,7 @@ export async function markSessionConnecting(
 
   try {
     if (isLocalDevAdapterActive()) {
-      return devMarkSessionConnecting(sessionId);
+      return await withDevWrite(() => devMarkSessionConnecting(sessionId));
     }
 
     const db = getAdminFirestore();
@@ -391,7 +399,9 @@ export async function confirmParticipantConnected(
 
   try {
     if (isLocalDevAdapterActive()) {
-      return devConfirmParticipantConnected({ sessionId, party });
+      return await withDevWrite(() =>
+        devConfirmParticipantConnected({ sessionId, party })
+      );
     }
 
     const db = getAdminFirestore();
@@ -476,7 +486,7 @@ export async function pauseActiveSession(
   }
   try {
     if (isLocalDevAdapterActive()) {
-      return devPauseActiveSession(sessionId);
+      return await withDevWrite(() => devPauseActiveSession(sessionId));
     }
 
     const db = getAdminFirestore();
@@ -517,7 +527,7 @@ export async function resumePausedSession(
   }
   try {
     if (isLocalDevAdapterActive()) {
-      return devResumePausedSession(sessionId);
+      return await withDevWrite(() => devResumePausedSession(sessionId));
     }
 
     const db = getAdminFirestore();
@@ -575,7 +585,9 @@ export async function recordSessionHeartbeat(
 
   try {
     if (isLocalDevAdapterActive()) {
-      return devRecordSessionHeartbeat({ sessionId, party });
+      return await withDevWrite(() =>
+        devRecordSessionHeartbeat({ sessionId, party })
+      );
     }
 
     const db = getAdminFirestore();
@@ -605,12 +617,14 @@ export async function flagSessionEmergency(
 
   try {
     if (isLocalDevAdapterActive()) {
-      return devFlagSessionEmergency({
-        sessionId,
-        actorUserId: ctx.uid,
-        actorRole: ctx.role,
-        reason,
-      });
+      return await withDevWrite(() =>
+        devFlagSessionEmergency({
+          sessionId,
+          actorUserId: ctx.uid,
+          actorRole: ctx.role,
+          reason,
+        })
+      );
     }
 
     const db = getAdminFirestore();
@@ -673,7 +687,9 @@ export async function cancelOrRejectSession(
 
   try {
     if (isLocalDevAdapterActive()) {
-      return devCancelOrRejectSession({ sessionId, reason });
+      return await withDevWrite(() =>
+        devCancelOrRejectSession({ sessionId, reason })
+      );
     }
 
     const db = getAdminFirestore();
@@ -709,7 +725,7 @@ export async function endSessionPreBilling(
 
   try {
     if (isLocalDevAdapterActive()) {
-      return devEndAndFinalizeSession(sessionId);
+      return await withDevWrite(() => devEndAndFinalizeSession(sessionId));
     }
 
     const db = getAdminFirestore();
@@ -906,7 +922,7 @@ export async function getSessionCostEstimate(
   }
 
   if (isLocalDevAdapterActive()) {
-    return devGetSessionCostEstimate(sessionId);
+    return withDevRead(() => devGetSessionCostEstimate(sessionId));
   }
 
   const db = getAdminFirestore();
@@ -976,14 +992,16 @@ export async function rateCompletedSession(
       | 5;
 
     if (isLocalDevAdapterActive()) {
-      return devRateSession({
-        sessionId,
-        customerId: ctx.customerId,
-        stars,
-        comment: input.comment,
-        ratedByUserId: ctx.uid,
-        ratedByName: ctx.user.name,
-      });
+      return await withDevWrite(() =>
+        devRateSession({
+          sessionId,
+          customerId: ctx.customerId,
+          stars,
+          comment: input.comment,
+          ratedByUserId: ctx.uid,
+          ratedByName: ctx.user.name,
+        })
+      );
     }
 
     const db = getAdminFirestore();

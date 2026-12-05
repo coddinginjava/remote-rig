@@ -8,6 +8,7 @@ import {
   devGetUserById,
   devListUsersForCustomer,
   isLocalDevAdapterActive,
+  withDevRead,
 } from "@/lib/dev/local-store";
 import { getAdminFirestore } from "@/lib/firebase/admin";
 import { buildDefaultEmergencyPolicy } from "@/lib/repositories/customers";
@@ -17,7 +18,7 @@ const CUSTOMERS_COLLECTION = "customers";
 
 export async function getUserById(userId: string): Promise<UserProfile | null> {
   if (isLocalDevAdapterActive()) {
-    return devGetUserById(userId);
+    return withDevRead(() => devGetUserById(userId));
   }
   const db = getAdminFirestore();
   const snap = await db.collection(USERS_COLLECTION).doc(userId).get();
@@ -32,7 +33,7 @@ export async function listUsersForCustomer(
   customerId: string
 ): Promise<UserProfile[]> {
   if (isLocalDevAdapterActive()) {
-    return devListUsersForCustomer(customerId);
+    return withDevRead(() => devListUsersForCustomer(customerId));
   }
   const db = getAdminFirestore();
   const snap = await db

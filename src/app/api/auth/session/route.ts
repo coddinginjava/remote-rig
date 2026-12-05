@@ -11,6 +11,7 @@ import {
   devAuthenticateEmailPassword,
   devGetUserById,
   isLocalDevAdapterActive,
+  withDevRead,
 } from "@/lib/dev/local-store";
 import { getAdminAuth, isFirebaseAdminReady } from "@/lib/firebase/admin";
 import { getUserById } from "@/lib/repositories/users";
@@ -53,10 +54,13 @@ export async function POST(req: Request) {
       );
     }
 
+    const payload = parsed.data;
     const user =
-      parsed.data.mode === "dev-quick"
-        ? devGetUserById(parsed.data.userId)
-        : devAuthenticateEmailPassword(parsed.data.email, parsed.data.password);
+      payload.mode === "dev-quick"
+        ? await withDevRead(() => devGetUserById(payload.userId))
+        : await withDevRead(() =>
+            devAuthenticateEmailPassword(payload.email, payload.password)
+          );
 
     if (!user) {
       return apiError(

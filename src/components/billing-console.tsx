@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
   Check,
@@ -691,6 +692,19 @@ export function BillingConsole({
               ))
             )}
           </select>
+          {devices.length === 0 && (
+            <div className="text-[11px] font-mono-tech text-[var(--accent-red)]">
+              No paired device found yet for this organization. Pair a device in{" "}
+              <Link href="/rigs" className="underline">
+                Rigs
+              </Link>{" "}
+              or{" "}
+              <Link href="/rig" className="underline">
+                Rig HUD
+              </Link>{" "}
+              first before checking out a plan.
+            </div>
+          )}
           {selectedDeviceRow && !selectedDeviceRow.summary.planTier && (
             <div className="text-[11px] font-mono-tech text-[var(--accent-red)]">
               This device has no monthly plan assigned yet. Choose 10h, 25h, or

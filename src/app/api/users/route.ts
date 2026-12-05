@@ -5,6 +5,7 @@ import {
   devAssignSupervisorRig,
   devCreateTenantUser,
   isLocalDevAdapterActive,
+  withDevWrite,
 } from "@/lib/dev/local-store";
 import { ProvisionTeamUserInputSchema } from "@/lib/domain/contracts";
 import { getAdminAuth } from "@/lib/firebase/admin";
@@ -80,14 +81,16 @@ export async function POST(req: Request) {
     }
 
     if (isLocalDevAdapterActive()) {
-      const profile = devCreateTenantUser({
-        customerId: ctx.customerId,
-        name: parsed.data.name,
-        email: parsed.data.email,
-        password: parsed.data.password,
-        role: parsed.data.role,
-        assignedRigId: parsed.data.assignedRigId ?? null,
-      });
+      const profile = await withDevWrite(() =>
+        devCreateTenantUser({
+          customerId: ctx.customerId,
+          name: parsed.data.name,
+          email: parsed.data.email,
+          password: parsed.data.password,
+          role: parsed.data.role,
+          assignedRigId: parsed.data.assignedRigId ?? null,
+        })
+      );
       return apiOk({ user: profile }, 201);
     }
 
@@ -182,11 +185,13 @@ export async function PATCH(req: Request) {
     }
 
     const updated = isLocalDevAdapterActive()
-      ? devAssignSupervisorRig({
-          customerId: ctx.customerId,
-          userId: parsed.data.userId,
-          assignedRigId: parsed.data.assignedRigId,
-        })
+      ? await withDevWrite(() =>
+          devAssignSupervisorRig({
+            customerId: ctx.customerId,
+            userId: parsed.data.userId,
+            assignedRigId: parsed.data.assignedRigId,
+          })
+        )
       : await assignSupervisorRig({
           customerId: ctx.customerId,
           userId: parsed.data.userId,
