@@ -66,19 +66,33 @@ export function LoginForm({
     return json.data as { uid: string; provisioned: boolean; role: string | null };
   }
 
-  async function handleQuickDevSignIn(userId: string) {
+  async function handleQuickDevSignIn(account: DevAccountOption) {
     setError(null);
     setLoading(true);
     try {
-      const res = await fetch("/api/auth/session", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "dev-quick", userId }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.ok) {
-        throw new Error(json?.error?.message ?? "Quick dev sign-in failed.");
+      if (localDevActive && !clientReady) {
+        const res = await fetch("/api/auth/session", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: "dev-quick", userId: account.userId }),
+        });
+        const json = await res.json();
+        if (!res.ok || !json.ok) {
+          throw new Error(json?.error?.message ?? "Quick dev sign-in failed.");
+        }
+        router.push("/dashboard");
+        router.refresh();
+        return;
       }
+
+      const auth = getFirebaseClientAuth();
+      const cred = await signInWithEmailAndPassword(
+        auth,
+        account.email,
+        "demo12345"
+      );
+      const idToken = await cred.user.getIdToken(true);
+      await establishServerSession(idToken);
       router.push("/dashboard");
       router.refresh();
     } catch (err) {
@@ -469,18 +483,25 @@ export function LoginForm({
           <div className="lg:col-span-5 surface-panel p-6 space-y-4">
             <div className="hairline-b pb-3">
               <div className="font-dot text-xs text-[var(--ink-secondary)] uppercase">
-                DEV QUICK ACCESS
+                DEMO QUICK ACCESS
               </div>
               <h2 className="text-base font-medium mt-0.5">
-                {localDevActive ? "Test Role & Tenant Isolation" : "Firebase Mode"}
+                {devAccounts.length > 0
+                  ? localDevActive
+                    ? "Test Role & Tenant Isolation"
+                    : "Live Firebase Demo Accounts"
+                  : "Firebase Mode"}
               </h2>
             </div>
 
-            {localDevActive ? (
+            {devAccounts.length > 0 ? (
               <div className="space-y-2.5">
                 <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">
-                  Click any seeded non-financial account below to preview the
-                  console and verify role-aware navigation & 403 guards:
+                  Click any seeded account below (password:{" "}
+                  <code className="font-mono-tech text-[var(--ink-primary)]">
+                    demo12345
+                  </code>
+                  ) to sign in with role-aware navigation &amp; tenant isolation:
                 </p>
                 <div className="space-y-2">
                   {devAccounts.map((acc) => (
@@ -488,7 +509,7 @@ export function LoginForm({
                       key={acc.userId}
                       type="button"
                       disabled={loading}
-                      onClick={() => handleQuickDevSignIn(acc.userId)}
+                      onClick={() => handleQuickDevSignIn(acc)}
                       className="w-full text-left p-3 surface-panel-alt hover:border-[var(--border-strong)] transition-colors space-y-1 cursor-pointer disabled:opacity-50"
                     >
                       <div className="flex items-center justify-between gap-2">

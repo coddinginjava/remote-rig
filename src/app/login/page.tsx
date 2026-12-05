@@ -5,6 +5,7 @@ import {
   listDevQuickAccounts,
 } from "@/lib/dev/local-store";
 import { getIntegrationReadiness } from "@/lib/env";
+import { ensureFirebaseDemoSeeded } from "@/lib/firebase/seed-demo";
 import { LoginForm } from "@/components/login-form";
 
 export const dynamic = "force-dynamic";
@@ -44,7 +45,14 @@ export default async function LoginPage({
     }
   }
 
-  const devAccounts = localDevActive ? listDevQuickAccounts() : [];
+  const devAccounts = localDevActive
+    ? listDevQuickAccounts()
+    : firebaseReady
+      ? await ensureFirebaseDemoSeeded().catch((err) => {
+          console.error("Failed to seed Firebase demo accounts:", err);
+          return [];
+        })
+      : [];
 
   return (
     <LoginForm

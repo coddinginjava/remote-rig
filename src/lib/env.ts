@@ -265,7 +265,9 @@ export function requireFirebaseAdminEnv(): {
   return {
     projectId: srv.FIREBASE_PROJECT_ID,
     clientEmail: srv.FIREBASE_CLIENT_EMAIL,
-    privateKey: srv.FIREBASE_PRIVATE_KEY.replace(/\\n/g, "\n"),
+    privateKey: srv.FIREBASE_PRIVATE_KEY.trim()
+      .replace(/^["']|["']$/g, "")
+      .replace(/\\n/g, "\n"),
     emulatorHost: "",
   };
 }

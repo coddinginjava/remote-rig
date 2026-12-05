@@ -84,11 +84,14 @@ export function getStripeClient(): Stripe {
 
 export function isTestClockFeatureEnabled(): boolean {
   const env = getServerEnv();
-  return (
-    env.NODE_ENV !== "production" &&
-    (env.ENABLE_STRIPE_TEST_CLOCK_CONTROLS === "true" ||
-      env.ENABLE_LOCAL_DEV_ADAPTER === "true")
-  );
+  if (!env.STRIPE_SECRET_KEY.trim().startsWith("sk_test_")) return false;
+  if (env.NODE_ENV !== "production") {
+    return (
+      env.ENABLE_STRIPE_TEST_CLOCK_CONTROLS === "true" ||
+      env.ENABLE_LOCAL_DEV_ADAPTER === "true"
+    );
+  }
+  return env.ENABLE_STRIPE_TEST_CLOCK_CONTROLS === "true";
 }
 
 export function getStripeIntegrationState(): {
