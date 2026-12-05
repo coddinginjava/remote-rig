@@ -977,6 +977,89 @@ export function devUpdateRig(params: {
   return updated;
 }
 
+type SignedDevPairingPayload = [
+  customerId: string,
+  rigId: string,
+  expiresAtEpochSec: number,
+  nonceHex: string,
+  rigName: string,
+  location: string,
+];
+
+function createSignedDevPairingToken(
+  payload: SignedDevPairingPayload
+): string {
+  const encoded = Buffer.from(JSON.stringify(payload), "utf-8").toString(
+    "base64url"
+  );
+  const sig = crypto
+    .createHmac("sha256", DEV_TOKEN_SECRET)
+    .update(encoded)
+    .digest("base64url")
+    .slice(0, 16);
+  return `RRP-${encoded}.${sig}`;
+}
+
+function verifySignedDevPairingToken(rawToken: string): {
+  customerId: string;
+  rigId: string;
+  expiresAt: string;
+  rigName: string;
+  location: string;
+} | null {
+  if (!rawToken.startsWith("RRP-")) return null;
+  const body = rawToken.slice(4);
+  const dotIdx = body.lastIndexOf(".");
+  if (dotIdx <= 0) return null;
+
+  const encoded = body.slice(0, dotIdx);
+  const sig = body.slice(dotIdx + 1);
+  if (!encoded || !sig) return null;
+
+  const expectedSig = crypto
+    .createHmac("sha256", DEV_TOKEN_SECRET)
+    .update(encoded)
+    .digest("base64url")
+    .slice(0, 16);
+  if (sig.length !== expectedSig.length) return null;
+  if (
+    !crypto.timingSafeEqual(
+      Buffer.from(sig, "utf-8"),
+      Buffer.from(expectedSig, "utf-8")
+    )
+  ) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(encoded, "base64url").toString("utf-8")
+    ) as unknown;
+    if (!Array.isArray(parsed) || parsed.length < 6) return null;
+    const [customerId, rigId, expiresAtEpochSec, nonceHex, rigName, location] =
+      parsed;
+    if (
+      typeof customerId !== "string" ||
+      typeof rigId !== "string" ||
+      typeof expiresAtEpochSec !== "number" ||
+      typeof nonceHex !== "string" ||
+      typeof rigName !== "string" ||
+      typeof location !== "string"
+    ) {
+      return null;
+    }
+    return {
+      customerId,
+      rigId,
+      expiresAt: new Date(expiresAtEpochSec * 1000).toISOString(),
+      rigName,
+      location,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function devCreatePairingToken(params: {
   customerId: string;
   rigId: string;
@@ -994,7 +1077,16 @@ export function devCreatePairingToken(params: {
 
   const now = new Date();
   const expiresAt = new Date(now.getTime() + params.ttlSeconds * 1000).toISOString();
-  const rawToken = `RRP-${crypto.randomBytes(12).toString("hex").toUpperCase()}`;
+  const expiresAtEpochSec = Math.floor(Date.parse(expiresAt) / 1000);
+  const nonceHex = crypto.randomBytes(4).toString("hex");
+  const rawToken = createSignedDevPairingToken([
+    params.customerId,
+    params.rigId,
+    expiresAtEpochSec,
+    nonceHex,
+    rig.rigName.slice(0, 40),
+    rig.location.slice(0, 40),
+  ]);
   const tokenHash = hashPairingToken(rawToken);
 
   store.pairingTokens[tokenHash] = {
@@ -1021,11 +1113,37 @@ export function devPairDeviceWithToken(params: {
   cameraAngle?: string;
 }): { device: Device; rig: Rig; siblingDevices: Device[] } {
   const store = readStore();
-  const tokenHash = hashPairingToken(params.rawToken.trim());
-  const tokenRec = store.pairingTokens[tokenHash];
+  const trimmedToken = params.rawToken.trim();
+  const tokenHash = hashPairingToken(trimmedToken);
+  let tokenRec = store.pairingTokens[tokenHash];
 
   if (!tokenRec) {
-    throw new Error("PAIR_TOKEN_INVALID");
+    const signed = verifySignedDevPairingToken(trimmedToken);
+    if (!signed) {
+      throw new Error("PAIR_TOKEN_INVALID");
+    }
+    const nowIso = new Date().toISOString();
+    tokenRec = {
+      tokenHash,
+      customerId: signed.customerId,
+      rigId: signed.rigId,
+      expiresAt: signed.expiresAt,
+      usedAt: null,
+      pairedDeviceId: null,
+      createdByUserId: params.actorUserId ?? "signed_token",
+      createdAt: nowIso,
+    };
+    if (!store.rigs[signed.rigId]) {
+      store.rigs[signed.rigId] = {
+        rigId: signed.rigId,
+        customerId: signed.customerId,
+        rigName: signed.rigName,
+        location: signed.location,
+        deviceIds: [],
+        status: "paired",
+        createdAt: nowIso,
+      };
+    }
   }
   if (tokenRec.customerId !== params.actorCustomerId) {
     throw new Error("PAIR_TOKEN_CROSS_TENANT");

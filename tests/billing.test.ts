@@ -9,6 +9,7 @@ import {
   BillingAddressInputSchema,
   CreateCreditsCheckoutInputSchema,
   DEVICE_PLAN_CATALOG,
+  PairDeviceInputSchema,
   getCrossBorderTaxTreatment,
   type BillingSegment,
   type Device,
@@ -331,4 +332,85 @@ test("Monthly renewal carries forward unused plan minutes for 90 days idempotent
     delete raw.stripeEvents?.[evtId];
     fs.writeFileSync(storePath, JSON.stringify(raw, null, 2), "utf-8");
   }
+});
+
+test("Signed RRP pairing tokens verify cleanly across serverless instances and block replays", () => {
+  const unique = `${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+  const { customer, user } = devRegisterCustomerAndAdmin({
+    email: `qr-admin-${unique}@test-rig.local`,
+    password: "password1234",
+    name: "QR Admin",
+    companyName: "QR Co",
+    country: "United Kingdom",
+  });
+  const tech = devCreateTenantUser({
+    customerId: customer.customerId,
+    name: "QR Tech",
+    email: `qr-tech-${unique}@test-rig.local`,
+    password: "password1234",
+    role: "technician",
+  });
+  const rig = devCreateRig({
+    customerId: customer.customerId,
+    rigName: `RIG-QR-${unique}`,
+    location: "North Sea, UK",
+  });
+  const token = devCreatePairingToken({
+    customerId: customer.customerId,
+    rigId: rig.rigId,
+    actorUserId: user.userId,
+    ttlSeconds: 300,
+  });
+
+  // Simulate another serverless lambda instance by removing token & rig from disk store
+  const storePath = path.join(process.cwd(), ".dev-data", "store.json");
+  const snapshot = JSON.parse(fs.readFileSync(storePath, "utf-8"));
+  for (const k of Object.keys(snapshot.pairingTokens ?? {})) {
+    if (snapshot.pairingTokens[k]?.customerId === customer.customerId) {
+      delete snapshot.pairingTokens[k];
+    }
+  }
+  delete snapshot.rigs?.[rig.rigId];
+  fs.writeFileSync(storePath, JSON.stringify(snapshot, null, 2), "utf-8");
+
+  const parsedInput = PairDeviceInputSchema.safeParse({
+    pairingCode: `https://remote-rig.vercel.app/rig?code=${encodeURIComponent(token.rawToken)}`,
+    deviceType: "mobile_web",
+  });
+  assert.equal(parsedInput.success, true);
+
+  const paired = devPairDeviceWithToken({
+    rawToken: token.rawToken,
+    actorCustomerId: customer.customerId,
+    actorUserId: tech.userId,
+    deviceType: "mobile_web",
+    deviceLabel: "Mobile Field Camera",
+    cameraAngle: "Primary Helmet POV",
+  });
+  assert.equal(paired.rig.rigId, rig.rigId);
+  assert.equal(paired.device.pairingStatus, "paired");
+
+  assert.throws(
+    () =>
+      devPairDeviceWithToken({
+        rawToken: token.rawToken,
+        actorCustomerId: customer.customerId,
+        actorUserId: tech.userId,
+        deviceType: "mobile_web",
+      }),
+    /PAIR_TOKEN_ALREADY_USED/
+  );
+
+  const clean = JSON.parse(fs.readFileSync(storePath, "utf-8"));
+  delete clean.customers?.[customer.customerId];
+  delete clean.users?.[user.userId];
+  delete clean.users?.[tech.userId];
+  delete clean.rigs?.[rig.rigId];
+  delete clean.devices?.[paired.device.deviceId];
+  for (const k of Object.keys(clean.pairingTokens ?? {})) {
+    if (clean.pairingTokens[k]?.customerId === customer.customerId) {
+      delete clean.pairingTokens[k];
+    }
+  }
+  fs.writeFileSync(storePath, JSON.stringify(clean, null, 2), "utf-8");
 });

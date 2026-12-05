@@ -399,7 +399,7 @@ export const UpdateRigInputSchema = z.object({
 });
 
 export const PairDeviceInputSchema = z.object({
-  pairingCode: z.string().trim().min(10).max(200),
+  pairingCode: z.string().trim().min(10).max(450),
   deviceType: z.enum(["smart_glasses", "mobile_web"]).default("mobile_web"),
   deviceLabel: z.string().trim().min(2).max(80).optional(),
   cameraAngle: z.string().trim().min(2).max(60).optional(),
