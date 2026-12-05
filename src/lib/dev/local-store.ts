@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import fs from "fs";
+import os from "os";
 import path from "path";
 import {
   type BillingSegment,
@@ -49,16 +50,23 @@ interface LocalDevStoreData {
   syncedInvoices: Record<string, SyncedInvoiceRecord>;
 }
 
-const DEV_DATA_DIR = path.join(process.cwd(), ".dev-data");
+const DEV_DATA_DIR =
+  process.env.VERCEL === "1"
+    ? path.join(os.tmpdir(), "remoterig-dev-data")
+    : path.join(process.cwd(), ".dev-data");
 const DEV_STORE_PATH = path.join(DEV_DATA_DIR, "store.json");
 const DEV_TOKEN_SECRET = "remoterig-local-dev-adapter-secret-only";
 export const DEV_SESSION_COOKIE_NAME = "__dev_session";
 
+declare global {
+  var __remoterigLocalDevStore: LocalDevStoreData | undefined;
+}
+
 export function isLocalDevAdapterActive(): boolean {
   if (typeof window !== "undefined") return false;
   const env = getServerEnv();
-  if (env.NODE_ENV === "production") return false;
   if (env.ENABLE_LOCAL_DEV_ADAPTER !== "true") return false;
+  if (env.NODE_ENV === "production") return true;
   const readiness = getIntegrationReadiness();
   return !readiness.firebaseAdmin.configured;
 }
@@ -325,9 +333,11 @@ function buildSeedStore(): LocalDevStoreData {
 
 function readStore(): LocalDevStoreData {
   if (!fs.existsSync(DEV_STORE_PATH)) {
-    fs.mkdirSync(DEV_DATA_DIR, { recursive: true });
+    if (process.env.VERCEL === "1" && globalThis.__remoterigLocalDevStore) {
+      return globalThis.__remoterigLocalDevStore;
+    }
     const seed = buildSeedStore();
-    fs.writeFileSync(DEV_STORE_PATH, JSON.stringify(seed, null, 2), "utf-8");
+    writeStore(seed);
     return seed;
   }
   const raw = fs.readFileSync(DEV_STORE_PATH, "utf-8");
@@ -467,8 +477,17 @@ function readStore(): LocalDevStoreData {
 }
 
 function writeStore(data: LocalDevStoreData): void {
-  fs.mkdirSync(DEV_DATA_DIR, { recursive: true });
-  fs.writeFileSync(DEV_STORE_PATH, JSON.stringify(data, null, 2), "utf-8");
+  if (process.env.VERCEL === "1") {
+    globalThis.__remoterigLocalDevStore = data;
+  }
+  try {
+    fs.mkdirSync(DEV_DATA_DIR, { recursive: true });
+    fs.writeFileSync(DEV_STORE_PATH, JSON.stringify(data, null, 2), "utf-8");
+  } catch (err) {
+    if (process.env.VERCEL !== "1") {
+      throw err;
+    }
+  }
 }
 
 function stripPassword(record: LocalDevUserRecord): UserProfile {

@@ -70,7 +70,7 @@ export async function POST(req: Request) {
     const cookieStore = await cookies();
     cookieStore.set(DEV_SESSION_COOKIE_NAME, devToken, {
       httpOnly: true,
-      secure: false,
+      secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       path: "/",
       maxAge: Math.floor(SESSION_COOKIE_MAX_AGE_MS / 1000),

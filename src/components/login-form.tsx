@@ -130,7 +130,7 @@ export function LoginForm({
 
     setLoading(true);
     try {
-      if (localDevActive && !clientReady) {
+      if (localDevActive) {
         if (mode === "signin") {
           const res = await fetch("/api/auth/session", {
             method: "POST",
