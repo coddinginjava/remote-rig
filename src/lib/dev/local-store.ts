@@ -100,8 +100,8 @@ function buildSeedRigsAndDevices(now: string): {
       customerId: shellId,
       rigName: "BRENT ALPHA",
       location: "North Sea, UK",
-      deviceIds: ["dev_glasses_001", "dev_glasses_002", "dev_mobile_001"],
-      status: "paired",
+      deviceIds: [],
+      status: "unpaired",
       createdAt: now,
     },
     rig_bp_001: {
@@ -116,39 +116,6 @@ function buildSeedRigsAndDevices(now: string): {
   };
 
   const devices: Record<string, Device> = {
-    dev_glasses_001: {
-      deviceId: "dev_glasses_001",
-      customerId: shellId,
-      rigId: "rig_shell_001",
-      deviceType: "smart_glasses",
-      deviceLabel: "RealWear Navigator 520 · Unit A1",
-      cameraAngle: "Primary Helmet POV",
-      pairingStatus: "paired",
-      lastConnectedAt: now,
-      createdAt: now,
-    },
-    dev_glasses_002: {
-      deviceId: "dev_glasses_002",
-      customerId: shellId,
-      rigId: "rig_shell_001",
-      deviceType: "smart_glasses",
-      deviceLabel: "Vuzix M400 · Manifold Unit",
-      cameraAngle: "Valve Manifold Angle",
-      pairingStatus: "paired",
-      lastConnectedAt: now,
-      createdAt: now,
-    },
-    dev_mobile_001: {
-      deviceId: "dev_mobile_001",
-      customerId: shellId,
-      rigId: "rig_shell_001",
-      deviceType: "mobile_web",
-      deviceLabel: "Rig Tripod Cam · Deck West",
-      cameraAngle: "Wide Deck Overview",
-      pairingStatus: "paired",
-      lastConnectedAt: now,
-      createdAt: now,
-    },
     dev_bp_001: {
       deviceId: "dev_bp_001",
       customerId: bpId,
@@ -439,16 +406,38 @@ function readStore(): LocalDevStoreData {
     }
   }
 
-  // Remove legacy extra rigs so Shell only starts with BRENT ALPHA
+  // Remove legacy extra rigs and pre-seeded BRENT ALPHA cameras so only newly paired cameras exist
   for (const deprecatedRigId of ["rig_shell_002", "rig_shell_003", "rig_bp_002"]) {
     if (parsed.rigs[deprecatedRigId]) {
       delete parsed.rigs[deprecatedRigId];
       mutated = true;
     }
   }
-  if (parsed.devices?.dev_mobile_002) {
-    delete parsed.devices.dev_mobile_002;
-    mutated = true;
+  const legacySeedDeviceIds = new Set([
+    "dev_mobile_002",
+    "dev_glasses_001",
+    "dev_glasses_002",
+    "dev_mobile_001",
+  ]);
+  for (const legacyDeviceId of legacySeedDeviceIds) {
+    if (parsed.devices?.[legacyDeviceId]) {
+      delete parsed.devices[legacyDeviceId];
+      mutated = true;
+    }
+  }
+  if (parsed.rigs.rig_shell_001) {
+    const existingIds = Array.isArray(parsed.rigs.rig_shell_001.deviceIds)
+      ? parsed.rigs.rig_shell_001.deviceIds
+      : [];
+    const filteredIds = existingIds.filter((id) => !legacySeedDeviceIds.has(id));
+    if (filteredIds.length !== existingIds.length) {
+      parsed.rigs.rig_shell_001 = {
+        ...parsed.rigs.rig_shell_001,
+        deviceIds: filteredIds,
+        status: filteredIds.length > 0 ? "paired" : "unpaired",
+      };
+      mutated = true;
+    }
   }
 
   // Ensure seeded rig supervisor is bound to a single rig and lacks device-mutation perms

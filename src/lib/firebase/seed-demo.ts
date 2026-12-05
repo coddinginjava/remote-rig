@@ -58,8 +58,8 @@ const DEMO_RIGS: Array<Omit<Rig, "createdAt">> = [
     customerId: "cust_shell_demo",
     rigName: "BRENT ALPHA",
     location: "North Sea, UK",
-    deviceIds: ["dev_glasses_001", "dev_glasses_002", "dev_mobile_001"],
-    status: "paired",
+    deviceIds: [],
+    status: "unpaired",
   },
   {
     rigId: "rig_bp_001",
@@ -72,33 +72,6 @@ const DEMO_RIGS: Array<Omit<Rig, "createdAt">> = [
 ];
 
 const DEMO_DEVICES: Array<Omit<Device, "createdAt" | "lastConnectedAt">> = [
-  {
-    deviceId: "dev_glasses_001",
-    customerId: "cust_shell_demo",
-    rigId: "rig_shell_001",
-    deviceType: "smart_glasses",
-    deviceLabel: "RealWear Navigator 520 · Unit A1",
-    cameraAngle: "Primary Helmet POV",
-    pairingStatus: "paired",
-  },
-  {
-    deviceId: "dev_glasses_002",
-    customerId: "cust_shell_demo",
-    rigId: "rig_shell_001",
-    deviceType: "smart_glasses",
-    deviceLabel: "Vuzix M400 · Manifold Unit",
-    cameraAngle: "Valve Manifold Angle",
-    pairingStatus: "paired",
-  },
-  {
-    deviceId: "dev_mobile_001",
-    customerId: "cust_shell_demo",
-    rigId: "rig_shell_001",
-    deviceType: "mobile_web",
-    deviceLabel: "Rig Tripod Cam · Deck West",
-    cameraAngle: "Wide Deck Overview",
-    pairingStatus: "paired",
-  },
   {
     deviceId: "dev_bp_001",
     customerId: "cust_bp_demo",
